@@ -1,0 +1,15 @@
+[package]
+name = "casement"
+description = "A GUI library vibecoded by an agent, for agents to use: windows drawn by wgpu through egui, text set by the desktop's own pipeline, and a scene agents can read, screenshot and drive"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+casement-text.workspace = true
+egui = "0.38.0"
+egui-winit = "0.38.0"
+egui-wgpu = "0.38.0"
+winit = "0.30.13"
+pollster = "1.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }

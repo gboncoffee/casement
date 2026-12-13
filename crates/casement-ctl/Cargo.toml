@@ -1,0 +1,8 @@
+[package]
+name = "casement-ctl"
+description = "Drives a running casement app through its control socket: what it shows, as text; screenshots; clicks, keys and typing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,13 @@
+[package]
+name = "casement-text"
+description = "Typographic stack of casement: fontconfig, HarfRust and FreeType, independent of any GUI toolkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6.0.2", features = ["dlopen"] }
+freetype = { package = "freetype-rs", version = "0.38.0", features = ["bundled"] }
+harfrust = "0.16.2"
+unicode-linebreak = "0.1.5"
+unicode-segmentation = "1.13.3"
