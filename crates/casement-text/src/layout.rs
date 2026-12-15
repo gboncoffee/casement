@@ -41,6 +41,27 @@ pub enum Align {
     Justify,
 }
 
+/// How a paragraph is laid out, beyond its spans and its width (see
+/// [`TextLayout::with_options`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayoutOptions {
+    /// How its lines are aligned.
+    pub align: Align,
+    /// Columns between tab stops, in spaces.
+    pub tab_width: usize,
+    /// Room left empty above each line, in pixels, for what is drawn over
+    /// its text (notes over its words): the lines are that much further
+    /// apart, their tops, carets and selections those of their text, below
+    /// it. A point in it hits the line under it.
+    pub above: f32,
+}
+
+impl Default for LayoutOptions {
+    fn default() -> LayoutOptions {
+        LayoutOptions { align: Align::Left, tab_width: TAB_WIDTH, above: 0.0 }
+    }
+}
+
 /// A glyph placed in the layout.
 #[derive(Clone, Copy, Debug)]
 pub struct PlacedGlyph {
@@ -149,6 +170,14 @@ impl TextLayout {
     /// Lays out `spans`, wrapping lines at `max_width` pixels, aligned as
     /// `align` says, its tab stops `tab_width` spaces apart.
     pub fn with_tab_width(fs: &mut FontSystem, spans: &[Span], max_width: f32, align: Align, tab_width: usize) -> TextLayout {
+        TextLayout::with_options(fs, spans, max_width, LayoutOptions { align, tab_width, above: 0.0 })
+    }
+
+    /// Lays out `spans`, wrapping lines at `max_width` pixels, as `options`
+    /// say.
+    pub fn with_options(fs: &mut FontSystem, spans: &[Span], max_width: f32, options: LayoutOptions) -> TextLayout {
+        let LayoutOptions { align, tab_width, above } = options;
+        let above = above.max(0.0).round();
         let default_style = spans.first().map(|s| s.style).unwrap_or(SpanStyle {
             font: FontStyle::default(),
             size: 16.0,
@@ -340,6 +369,7 @@ impl TextLayout {
         let mut width = 0.0f32;
         let mut gi = 0;
         for &(s, e, hard) in &ranges {
+            top += above;
             let first = gi;
             while gi < glyphs.len() && glyphs[gi].0 < e {
                 gi += 1;

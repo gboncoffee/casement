@@ -1,7 +1,7 @@
 //! These tests use the fonts installed on the machine (Liberation, plus any
 //! fonts covering CJK, Greek and emoji).
 
-use casement_text::{Align, FamilyId, FontStyle, FontSystem, Span, SpanStyle, TextLayout};
+use casement_text::{Align, FamilyId, FontStyle, FontSystem, LayoutOptions, Span, SpanStyle, TextLayout};
 
 fn fs() -> FontSystem {
     FontSystem::new("Liberation Sans", "Liberation Mono").expect("fontconfig and Liberation fonts")
@@ -287,4 +287,27 @@ fn justified_lines_keep_their_indent_and_no_break_spaces() {
     let l = TextLayout::aligned(&mut fs, &spans, 150.0, Align::Justify);
     assert!(l.lines.len() > 1);
     assert!((0..=l.len()).all(|i| l.caret(i) == left.caret(i)));
+}
+
+#[test]
+fn lines_leave_room_above_them_when_asked() {
+    let mut fs = fs();
+    let spans = [Span { text: "one\ntwo\nthree", style: style(16.0) }];
+    let plain = TextLayout::new(&mut fs, &spans, 1000.0);
+    let roomy = TextLayout::with_options(&mut fs, &spans, 1000.0, LayoutOptions { above: 10.0, ..LayoutOptions::default() });
+    // Each line is 10 pixels further down than the one before it, as tall
+    // as it was: the room is above its text, not in it.
+    assert_eq!(roomy.lines.len(), 3);
+    for (i, (a, b)) in plain.lines.iter().zip(&roomy.lines).enumerate() {
+        assert_eq!(b.top, a.top + 10.0 * (i + 1) as f32);
+        assert_eq!((b.height, b.baseline - b.top), (a.height, a.baseline - a.top));
+    }
+    assert_eq!(roomy.height, plain.height + 30.0);
+    assert_eq!(roomy.caret(4).1, plain.caret(4).1 + 20.0);
+    // A point in the room above a line hits that line.
+    let two = &roomy.lines[1];
+    assert_eq!(roomy.line_of(roomy.hit(0.0, two.top - 5.0)), 1);
+    // Without room, as it always was.
+    let none = TextLayout::with_options(&mut fs, &spans, 1000.0, LayoutOptions::default());
+    assert_eq!(none.lines, plain.lines);
 }

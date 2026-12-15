@@ -204,6 +204,8 @@ the widgets, as large as `casement-text` measures their text:
 - Text can be justified (`typography::Align::Justify`): its lines but the
   last stretch the spaces between their words to fill the column, not those
   of monospace text nor no-break spaces.
+- A paragraph can leave room above each of its lines
+  (`typography::LayoutOptions::above`), for what an app draws over its words.
 
 Not supported yet: color emoji (color fonts are skipped in favor of outline
 ones such as Noto Emoji), LCD subpixel rendering (`rgba` other than `none` is
