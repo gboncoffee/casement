@@ -9,7 +9,7 @@
 //! ```text
 //! $ CASEMENT_CONTROL=/tmp/app.sock my-app &
 //! $ casement-ctl --socket /tmp/app.sock snapshot
-//! window 0 "My App" 900x760 points
+//! window 0 "My App" 900x760 points [focused]
 //! menu "File" at 8,2 28x20
 //! row "notes.txt" [selected] at 40,60 300x16
 //! ok

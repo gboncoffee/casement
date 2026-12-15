@@ -70,6 +70,12 @@ fn main() -> Result<(), String> {
 `run_ui` is an app of one window drawn by a closure. An app of many windows
 implements `App` (its title, a frame, the apps it opens in windows of their
 own, whether it closed) and runs with `casement::run(app, Options { app_id, .. })`.
+An app asked for is offered first to the windows open, the one focused last
+first (`App::take`): one that stands for it (it shows the same document, say)
+takes it and is raised over the others in its place, no window opening, and
+the window that asked is told (`App::taken`). On Wayland, where winit cannot
+raise a window, it is raised through xdg-activation, with a token granted to
+the window that asked (the one the user acted in).
 [`examples/hello.rs`](crates/casement/examples/hello.rs) has a menu, a list and a
 line to type in:
 
@@ -84,7 +90,7 @@ agents see it too.
 ## Reading a window: the scene
 
 ```text
-window 0 "Hello" 900x760 points
+window 0 "Hello" 900x760 points [focused]
 menu "File" at 16,10 26x16
 label "Choose one:" at 8,29 76x16
 row "alpha" at 4,45 892x16
@@ -95,7 +101,8 @@ label "chose beta" at 8,134 66x16
 menu-item "Clear" (Escape) at 23,33 89x20
 ```
 
-One line per thing shown, from the top of the window down (a popup's after
+First the window: its number, its title, its size, and `[focused]` when it
+has the keyboard's focus. Then one line per thing shown, from the top of the window down (a popup's after
 what it is over): its role (`label`, `text`, `link`, `row`, `menu`,
 `menu-item`, `button`, `input`, `block`, `image`), its text, whether it is
 selected, the key of a menu item, and its place in points. Only what shows is

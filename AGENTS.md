@@ -12,6 +12,10 @@ this says how to work.
   content's background) with `text` (a `casement::Text`).
 - Many windows: implement `casement::App` (`title`, `frame`, and when needed
   `opened`, `closed`, `failed`) and call `casement::run(app, Options { app_id: "my-app".into(), ..Options::default() })`.
+  For "open it, or go to the window showing it already", implement `take`
+  (give the app back unless this window stands for it, doing what it would
+  have) and `taken` (told the asking window): casement raises the window
+  that took it, the one focused last first, on Wayland too.
   Keep a `Text` per window (`Text::system()?`) and call `text.end_frame(ctx)`
   once at the end of each frame.
 - Use egui through `casement::egui`, never a crate of your own: the versions
@@ -66,7 +70,8 @@ casement-ctl quit
 - Snapshot again after each action that changes what shows; an action is
   answered once the window settled, so its effects are there.
 - `window N` picks another window (a document opened in a window of its
-  own); `windows` lists them.
+  own); `windows` lists them, `[focused]` marking the one with the
+  keyboard's focus (the one raised, after an app was taken).
 - Places in snapshots and targets are in points; screenshots are in pixels
   (the answer says how many per point).
 - The socket path must be shorter than 108 bytes: use `$XDG_RUNTIME_DIR`.

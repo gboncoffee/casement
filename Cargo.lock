@@ -290,6 +290,9 @@ dependencies = [
  "egui-winit",
  "image",
  "pollster",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "winit",
 ]
 

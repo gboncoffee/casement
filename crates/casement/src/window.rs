@@ -1,7 +1,8 @@
 //! An app's windows on the desktop: each a window of winit, drawn by wgpu
 //! (through egui-wgpu), its egui fed by egui-winit, an [`App`] of its own
 //! shown in it. No window is above the others: one closed goes alone, and
-//! the program ends with the last one.
+//! the program ends with the last one. An app asked for that a window open
+//! stands for is taken by it, that window raised (see [`App::take`]).
 //!
 //! Each window has its own egui context, renderer and app; they share the
 //! device of the GPU. A window is drawn when something happens in it, and
@@ -25,6 +26,7 @@ use winit::window::WindowId;
 
 use crate::control::{self, Command, Reply, Request};
 use crate::drive::Step;
+use crate::raise;
 use crate::scene::Scene;
 use crate::text::Text;
 use crate::theme::palette;
@@ -39,10 +41,26 @@ pub trait App: Sized {
     /// whole window).
     fn frame(&mut self, ui: &mut egui::Ui);
 
-    /// Apps to open in windows of their own, asked after each frame.
+    /// Apps to open in windows of their own, asked after each frame. Each
+    /// is offered first to the windows open, the one focused last first
+    /// (see [`App::take`]): one that takes it is raised in its place, and
+    /// this one told (see [`App::taken`]).
     fn opened(&mut self) -> Vec<Self> {
         vec![]
     }
+
+    /// An app asked for (see [`App::opened`]) that this window stands for,
+    /// such as one on the document it shows: taken, this window does what
+    /// that one would have (goes where it was to open, say), and is raised
+    /// over the others in its place; no window opens. Given back when this
+    /// window does not stand for it, as by default.
+    fn take(&mut self, app: Self) -> Result<(), Self> {
+        Err(app)
+    }
+
+    /// An app this window asked for (see [`App::opened`]) was taken by
+    /// another window, `by`, raised in its place (see [`App::take`]).
+    fn taken(&mut self, _by: &Self) {}
 
     /// Whether the window closes, asked after each frame.
     fn closed(&self) -> bool {
@@ -81,7 +99,7 @@ pub fn run<A: App>(first: A, options: Options) -> Result<(), String> {
         control::listen(path, move |r| proxy.send_event(r).is_ok())?;
         eprintln!("casement: driven from {} (casement-ctl --socket {} help)", path.display(), path.display());
     }
-    let mut program = Program { gpu: None, shells: vec![], first: Some(first), options, failed: None };
+    let mut program = Program { gpu: None, shells: vec![], first: Some(first), options, failed: None, clock: 0, wayland: None };
     let ran = event_loop.run_app(&mut program).map_err(|e| e.to_string());
     if let Some(path) = &socket {
         let _ = std::fs::remove_file(path);
@@ -154,6 +172,9 @@ struct Shell<A> {
     /// What the last frame drew, at how many pixels per point (for screenshots).
     last: Option<(Vec<ClippedPrimitive>, f32)>,
     script: Script,
+    /// It has the keyboard's focus; when it last got it (see `Program::clock`).
+    focused: bool,
+    focused_at: u64,
 }
 
 /// The program: its windows, and the app the first one opens on.
@@ -164,6 +185,10 @@ struct Program<A> {
     options: Options,
     /// Why the first window could not open.
     failed: Option<String>,
+    /// How many times a window got the focus: when each got it last.
+    clock: u64,
+    /// Raising windows on Wayland, once one was (see `raise`).
+    wayland: Option<Result<raise::Wayland, String>>,
 }
 
 impl<A: App> Program<A> {
@@ -184,6 +209,48 @@ impl<A: App> Program<A> {
         shell.window.request_redraw();
         self.shells.push(shell);
         Ok(())
+    }
+
+    /// Shows an app window `asker` asked for (see `App::opened`): in the
+    /// window open that takes it, the one focused last first, raised over
+    /// the others; or else in a window of its own.
+    fn place(&mut self, event_loop: &ActiveEventLoop, asker: WindowId, mut app: A) {
+        let mut order: Vec<usize> = (0..self.shells.len()).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(self.shells[i].focused_at));
+        for i in order {
+            match self.shells[i].app.take(app) {
+                Ok(()) => return self.raise(asker, i),
+                Err(back) => app = back,
+            }
+        }
+        if let Err(e) = self.open(event_loop, app)
+            && let Some(s) = self.shells.iter_mut().find(|s| s.window.id() == asker)
+        {
+            s.app.failed(e);
+        }
+    }
+
+    /// Raises window `i`, which took an app window `asker` asked for, over
+    /// the others (when it is not that one), and tells `asker`.
+    fn raise(&mut self, asker: WindowId, i: usize) {
+        self.shells[i].window.request_redraw();
+        let Some(a) = self.shells.iter().position(|s| s.window.id() == asker) else { return };
+        if a == i {
+            return;
+        }
+        let (from, to) = (self.shells[a].window.clone(), self.shells[i].window.clone());
+        if let Err(e) = raise::raise(&mut self.wayland, &from, &to) {
+            eprintln!("casement: cannot raise the window \"{}\": {e}", self.shells[i].app.title());
+        }
+        let (asking, taking) = if a < i {
+            let (left, right) = self.shells.split_at_mut(i);
+            (&mut left[a], &right[0])
+        } else {
+            let (left, right) = self.shells.split_at_mut(a);
+            (&mut right[0], &left[i])
+        };
+        asking.app.taken(&taking.app);
+        asking.window.request_redraw();
     }
 
     /// Does a command asked of window `i`; an action is answered once it is
@@ -262,13 +329,15 @@ impl<A: App> Shell<A> {
         let input = egui_winit::State::new(ctx.clone(), ViewportId::ROOT, event_loop, Some(window.scale_factor() as f32), None, Some(max_texture));
         let mut info = ViewportInfo::default();
         egui_winit::update_viewport_info(&mut info, &ctx, &window, true);
-        Ok(Shell { window, surface, config, renderer, ctx, input, info, app, repaint_at: None, last: None, script: Script::default() })
+        Ok(Shell { window, surface, config, renderer, ctx, input, info, app, repaint_at: None, last: None, script: Script::default(), focused: false, focused_at: 0 })
     }
 
-    /// Its line in the list of windows: `window 0 "Title" 900x760 points`.
+    /// Its line in the list of windows: `window 0 "Title" 900x760 points`,
+    /// and `[focused]` when it has the keyboard's focus.
     fn header(&self, i: usize) -> String {
         let size = self.ctx.content_rect().size();
-        format!("window {i} \"{}\" {}x{} points", self.app.title(), size.x.round(), size.y.round())
+        let focused = if self.focused { " [focused]" } else { "" };
+        format!("window {i} \"{}\" {}x{} points{focused}", self.app.title(), size.x.round(), size.y.round())
     }
 
     /// The window was resized: its surface follows.
@@ -454,6 +523,16 @@ impl<A: App> ApplicationHandler<Request> for Program<A> {
                     self.shells.remove(i);
                 }
             }
+            WindowEvent::Focused(focused) => {
+                shell.focused = focused;
+                if focused {
+                    self.clock += 1;
+                    shell.focused_at = self.clock;
+                }
+                if response.repaint {
+                    shell.window.request_redraw();
+                }
+            }
             _ => {
                 if response.repaint {
                     shell.window.request_redraw();
@@ -461,11 +540,7 @@ impl<A: App> ApplicationHandler<Request> for Program<A> {
             }
         }
         for app in opened {
-            if let Err(e) = self.open(event_loop, app)
-                && let Some(s) = self.shells.iter_mut().find(|s| s.window.id() == id)
-            {
-                s.app.failed(e);
-            }
+            self.place(event_loop, id, app);
         }
         if self.shells.is_empty() {
             event_loop.exit();

@@ -4,7 +4,8 @@
 //! apps with windows, and to see and drive them without eyes or hands.
 //!
 //! - **Windows** ([`run`], [`run_ui`], [`App`]): windows of winit drawn by
-//!   wgpu through egui, as many as an app opens, none above the others.
+//!   wgpu through egui, as many as an app opens, none above the others; one
+//!   open raised in place of opening another that it stands for.
 //!   egui is the immediate mode layer apps are written in; it is
 //!   [re-exported](egui) so versions never drift.
 //! - **Text** ([`Text`], [`Look`]): all text set by the desktop's own
@@ -38,6 +39,7 @@ pub mod scene;
 pub mod testing;
 mod text;
 pub mod theme;
+mod raise;
 mod window;
 
 pub use casement_text as typography;
